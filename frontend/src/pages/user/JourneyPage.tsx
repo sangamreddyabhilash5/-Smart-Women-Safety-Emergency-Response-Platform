@@ -130,11 +130,15 @@ export function JourneyPage() {
     activeJourney?.destination.longitude,
   ]);
 
-  // Stream real-time GPS updates while a journey is active
+  // Stream real-time GPS updates while a journey is active (throttled to every 10s)
   useEffect(() => {
     if (!activeJourney || !('geolocation' in navigator)) return;
+    let lastSentAt = 0;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const now = Date.now();
+        if (now - lastSentAt < 10000) return;
+        lastSentAt = now;
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         geo.setManualCoords(lat, lng);
@@ -146,7 +150,8 @@ export function JourneyPage() {
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [activeJourney?._id, geo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJourney?._id]);
 
   const handleSearchStart = async () => {
     if (startLabel.trim().length < 3) return;

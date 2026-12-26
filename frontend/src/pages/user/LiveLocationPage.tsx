@@ -101,11 +101,15 @@ export function LiveLocationPage() {
     };
   }, [user?._id]);
 
-  // Continuous watcher only when user explicitly clicks Start Tracking
+  // Continuous watcher only when user explicitly clicks Start Tracking (throttled to every 8s)
   useEffect(() => {
     if (!tracking || !('geolocation' in navigator)) return;
+    let lastSentAt = 0;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const now = Date.now();
+        if (now - lastSentAt < 8000) return;
+        lastSentAt = now;
         const next = {
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
@@ -134,7 +138,8 @@ export function LiveLocationPage() {
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [tracking, geo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracking]);
 
   const handleToggleSharing = async () => {
     const next = !user?.locationSharingEnabled;
