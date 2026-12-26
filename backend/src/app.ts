@@ -73,6 +73,15 @@ export function createApp() {
 
   app.use('/api', generalLimiter);
 
+  app.get('/', (_req, res) => {
+    res.json({
+      success: true,
+      service: 'SafeHer Backend API',
+      status: 'running',
+      health: '/api/health',
+    });
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       success: true,
