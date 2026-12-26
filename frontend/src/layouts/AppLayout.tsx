@@ -26,12 +26,14 @@ import {
   ShieldAlert,
   FileCheck2,
   UserCog,
+  PhoneCall,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useOffline } from '../context/OfflineContext';
 import { OfflineBanner } from '../components/common/OfflineBanner';
+import { FakeCallModal } from '../components/sos/FakeCallModal';
 import type { Language } from '../types';
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -42,6 +44,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [fakeCallOpen, setFakeCallOpen] = useState(false);
 
   const userNav = [
     { to: '/dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
@@ -210,6 +213,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
+            <button
+              onClick={() => setFakeCallOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+              title="Launch simulated incoming call"
+            >
+              <PhoneCall className="h-4 w-4" />
+              <span className="hidden sm:inline">{t.dashboard.fakeCall}</span>
+            </button>
+
             <Link
               to="/sos"
               className="inline-flex items-center gap-1.5 rounded-xl bg-sos-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-sos-700"
@@ -225,6 +237,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      <FakeCallModal open={fakeCallOpen} onClose={() => setFakeCallOpen(false)} />
     </div>
   );
 }

@@ -131,3 +131,39 @@ export const triggerOverdueCheck = asyncHandler(async (_req: Request, res: Respo
   const flaggedCount = await checkOverdueJourneys();
   res.json({ success: true, flaggedCount });
 });
+
+export const extendJourneyTimer = asyncHandler(async (req: Request, res: Response) => {
+  const extraMinutes = Math.min(Math.max(Number(req.body?.minutes) || 15, 5), 120);
+  const journey = await Journey.findOne({ _id: req.params.id, userId: req.user!.id });
+  if (!journey) throw new AppError('Journey not found.', 404);
+  if (!['active', 'overdue'].includes(journey.status)) {
+    throw new AppError('Journey is already closed.', 400);
+  }
+
+  const baseTime = Math.max(Date.now(), journey.expectedArrivalAt.getTime());
+  journey.expectedArrivalAt = new Date(baseTime + extraMinutes * 60 * 1000);
+  journey.nextCheckInDueAt = new Date(
+    Math.min(
+      journey.expectedArrivalAt.getTime(),
+      Date.now() + journey.checkInIntervalMinutes * 60 * 1000
+    )
+  );
+  journey.status = 'active';
+  journey.overdueAlertSent = false;
+  await journey.save();
+
+  res.json({
+    success: true,
+    message: `Journey timer extended by ${extraMinutes} minutes.`,
+    journey,
+  });
+});
+
+export const checkMyJourneyTimer = asyncHandler(async (req: Request, res: Response) => {
+  const journey = await Journey.findOne({ _id: req.params.id, userId: req.user!.id });
+  if (!journey) throw new AppError('Journey not found.', 404);
+
+  const flaggedCount = await checkOverdueJourneys();
+  const updated = await Journey.findById(journey._id);
+  res.json({ success: true, flaggedCount, journey: updated });
+});

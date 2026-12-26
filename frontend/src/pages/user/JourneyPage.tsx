@@ -50,6 +50,9 @@ export function JourneyPage() {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [confirmPromptDismissed, setConfirmPromptDismissed] = useState(false);
+  const [overdueTriggeredForId, setOverdueTriggeredForId] = useState<string | null>(null);
 
   const loadData = async () => {
     const [jRes, gRes] = await Promise.all([api.get('/journeys'), api.get('/groups')]);
@@ -70,6 +73,39 @@ export function JourneyPage() {
   }, []);
 
   const activeJourney = journeys.find((j) => j.status === 'active' || j.status === 'overdue');
+
+  // Live ticking Journey Safety Timer + automatic overdue alert check on expiry
+  useEffect(() => {
+    if (!activeJourney) {
+      setSecondsLeft(null);
+      return;
+    }
+
+    const updateTick = () => {
+      const diffSec = Math.floor(
+        (new Date(activeJourney.expectedArrivalAt).getTime() - Date.now()) / 1000
+      );
+      setSecondsLeft(diffSec);
+
+      if (
+        diffSec <= 0 &&
+        activeJourney.status === 'active' &&
+        overdueTriggeredForId !== activeJourney._id
+      ) {
+        setOverdueTriggeredForId(activeJourney._id);
+        setConfirmPromptDismissed(false);
+        api
+          .post(`/journeys/${activeJourney._id}/check-timer`)
+          .then(() => loadData())
+          .catch(() => {});
+      }
+    };
+
+    updateTick();
+    const timer = setInterval(updateTick, 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJourney?._id, activeJourney?.expectedArrivalAt, activeJourney?.status, overdueTriggeredForId]);
 
   // Calculate live road route (km + mins + polyline) whenever Start, Destination, or Travel Mode changes
   useEffect(() => {
@@ -162,10 +198,33 @@ export function JourneyPage() {
     try {
       const res = await api.post(`/journeys/${id}/${action}`);
       setFeedback(res.data.message);
+      setConfirmPromptDismissed(true);
       await loadData();
     } catch (err) {
       setError(getApiErrorMessage(err));
     }
+  };
+
+  const handleExtendTimer = async (id: string, minutes = 15) => {
+    try {
+      const res = await api.post(`/journeys/${id}/extend`, { minutes });
+      setFeedback(res.data.message);
+      setConfirmPromptDismissed(true);
+      setOverdueTriggeredForId(null);
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    }
+  };
+
+  const formatCountdown = (sec: number) => {
+    const abs = Math.abs(sec);
+    const hrs = Math.floor(abs / 3600);
+    const mins = Math.floor((abs % 3600) / 60);
+    const secs = abs % 60;
+    const base = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const formatted = hrs > 0 ? `${hrs}:${base}` : base;
+    return sec < 0 ? `Overdue +${formatted}` : formatted;
   };
 
   const activeStartLat =
@@ -272,7 +331,7 @@ export function JourneyPage() {
       {error && <div className="rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700">{error}</div>}
 
       {activeJourney && (
-        <div className={`card-surface border-2 p-5 ${activeJourney.status === 'overdue' ? 'border-red-500' : 'border-brand-500'}`}>
+        <div className={`card-surface border-2 p-5 ${activeJourney.status === 'overdue' || (secondsLeft !== null && secondsLeft <= 0) ? 'border-red-500 bg-red-50/30 dark:bg-red-950/20' : 'border-brand-500'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-extrabold">{activeJourney.title}</h2>
@@ -280,7 +339,20 @@ export function JourneyPage() {
                 From: {activeJourney.origin?.label || 'Start'} → To: {activeJourney.destination.label}
               </p>
             </div>
-            <StatusBadge status={activeJourney.status} />
+            <div className="flex items-center gap-2">
+              {secondsLeft !== null && (
+                <span
+                  className={`rounded-full px-3 py-1 font-mono text-xs font-extrabold ${
+                    secondsLeft <= 0
+                      ? 'bg-red-600 text-white animate-pulse'
+                      : 'bg-brand-100 text-brand-800 dark:bg-brand-950 dark:text-brand-200'
+                  }`}
+                >
+                  Timer: {formatCountdown(secondsLeft)}
+                </span>
+              )}
+              <StatusBadge status={activeJourney.status} />
+            </div>
           </div>
           <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
             <Clock className="h-3.5 w-3.5 text-brand-600" />
@@ -297,12 +369,53 @@ export function JourneyPage() {
             >
               <CheckCircle2 className="h-4 w-4" /> Arrived Safely
             </button>
+            <button
+              onClick={() => handleExtendTimer(activeJourney._id, 15)}
+              className="btn-secondary text-xs"
+            >
+              +15 min
+            </button>
             <button onClick={() => handleAction(activeJourney._id, 'cancel')} className="btn-secondary text-xs">
               <XCircle className="h-4 w-4" /> Cancel
             </button>
           </div>
         </div>
       )}
+
+      {/* Journey Safety Timer Confirmation Request Modal */}
+      {activeJourney &&
+        !confirmPromptDismissed &&
+        (activeJourney.status === 'overdue' || (secondsLeft !== null && secondsLeft <= 0)) && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+            <div className="card-surface w-full max-w-md border-2 border-red-500 p-6 text-center shadow-2xl">
+              <Clock className="mx-auto h-12 w-12 text-red-600 animate-pulse" />
+              <h3 className="mt-3 text-xl font-extrabold text-red-600">Journey Safety Timer Expired!</h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                Your expected arrival time for <strong>{activeJourney.title}</strong> has passed. Please confirm you are safe—your configured overdue alert has been triggered for trusted contacts.
+              </p>
+              <div className="mt-5 flex flex-col gap-2.5">
+                <button
+                  onClick={() => handleAction(activeJourney._id, 'complete')}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Yes, I Arrived Safely
+                </button>
+                <button
+                  onClick={() => handleExtendTimer(activeJourney._id, 15)}
+                  className="btn-secondary w-full py-2.5 text-sm"
+                >
+                  Running Late — Extend +15 Minutes
+                </button>
+                <button
+                  onClick={() => setConfirmPromptDismissed(true)}
+                  className="text-xs font-semibold text-slate-500 hover:underline"
+                >
+                  Dismiss prompt
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       <div className="grid gap-6 lg:grid-cols-5">
         <form onSubmit={handleStart} className="card-surface space-y-3 p-5 lg:col-span-2">

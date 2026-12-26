@@ -18,6 +18,8 @@ journeyRoutes.get('/', journeyCtrl.listJourneys);
 journeyRoutes.post('/', validate(createJourneySchema), journeyCtrl.startJourney);
 journeyRoutes.patch('/:id/location', journeyCtrl.updateJourneyProgress);
 journeyRoutes.post('/:id/checkin', journeyCtrl.checkInJourney);
+journeyRoutes.post('/:id/extend', journeyCtrl.extendJourneyTimer);
+journeyRoutes.post('/:id/check-timer', journeyCtrl.checkMyJourneyTimer);
 journeyRoutes.post('/:id/complete', journeyCtrl.completeJourney);
 journeyRoutes.post('/:id/cancel', journeyCtrl.cancelJourney);
 journeyRoutes.post('/check-overdue', authorize('admin'), journeyCtrl.triggerOverdueCheck);
