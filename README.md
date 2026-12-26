@@ -20,6 +20,7 @@
 ## Table of Contents
 
 - [Project Objectives](#project-objectives)
+- [Live Deployment & Repository](#live-deployment--repository)
 - [Technology Stack](#technology-stack)
 - [Key Features](#key-features)
 - [Architecture & Folder Structure](#architecture--folder-structure)
@@ -39,6 +40,15 @@ SafeHer is designed as a production-oriented full-stack safety platform that com
 2. **Offline-First Resilience:** IndexedDB storage for trusted contacts and queued SOS alerts, cellular SMS composer fallback, installable PWA support, and duplicate-safe reconnection synchronization.
 3. **Real-Time Location & Route Intelligence:** Permission-gated GPS tracking via Socket.IO, road routing (km, meters, and minutes-to-reach) via OpenStreetMap + OSRM, and overdue journey monitoring.
 4. **Privacy & Security by Design:** `bcryptjs` password hashing, JWT authentication, Zod request validation, role-based access control (`user` vs `admin`), revocable QR cards, and audit logging.
+
+---
+
+## Live Deployment & Repository
+
+- **GitHub Repository:** https://github.com/sangamreddyabhilash5/-Smart-Women-Safety-Emergency-Response-Platform
+- **Live Backend API (Vercel Serverless):** https://smart-women-safety-emergency-respon-two.vercel.app
+- **Backend Health Check:** https://smart-women-safety-emergency-respon-two.vercel.app/api/health
+- **Database:** MongoDB Atlas (`Cluster0`)
 
 ---
 
@@ -73,14 +83,15 @@ SafeHer is designed as a production-oriented full-stack safety platform that com
 - **SMS Emergency Fallback (`sms:` URI)** pre-fills contacts, message, and GPS coordinates for user-confirmed cellular sending.
 - **Automatic Reconnection Sync:** Uploads queued offline SOS events to `POST /api/sos/sync` with `clientEventId` deduplication so duplicate incidents are never created.
 
-### 4. Live Location, Smart Journey & Nearby Safe Places
+### 4. Live Location, Smart Journey Safety Timer & Nearby Safe Places
 - **Live Location (`/location`):** Explicit GPS permission, real-time Socket.IO updates strictly scoped to authorized safety groups, exact distance in **meters/km** and **minutes-to-reach**, plus 30-day TTL location history with manual clear.
-- **Smart Journey Monitor (`/journey`):** Search Start & Destination addresses, choose `Driving` / `Walking` / `Cycling` to see real road distance (`km` / `m`) and `mins` to reach, periodic check-ins, and automated overdue alerts.
+- **Smart Journey Monitor & Safety Timer (`/journey`):** Search Start & Destination addresses (or **Use My GPS**), choose `Driving` / `Walking` / `Cycling` to auto-calculate real road distance (`km` / `m`) and `mins` to reach, live countdown safety timer, and automatic **Timer Expired** confirmation modal + overdue alerts to favorite contacts when you don't arrive on time.
 - **Nearby Safe Places (`/places`):** Live OpenStreetMap Overpass search for police stations, hospitals, clinics, and pharmacies with meters/minutes-to-reach and live travel mode—clearly separated from unverified community reports.
 
 ### 5. Additional Safety Modules
 - **AI Safety Assistant (`/ai-assistant`):** Multilingual (**English, Telugu, Hindi**) guidance powered by Gemini/OpenAI when configured, or SafeHer's built-in offline safety playbook.
-- **Voice-Activated SOS & Fake Call:** Optional browser Speech Recognition phrase trigger with confirmation modal, plus a local simulated incoming call screen.
+- **Fake Incoming Call (Global Header, Dashboard & SOS):** Quick caller presets (`Mom`, `Dad`, `Sister`, `Office Manager`), delay timer (`Ring Now`, `5s`, `15s`, `30s`, `1 min`), Web Audio ringtone + vibration, and **Accept / Reject** call screen.
+- **Voice-Activated SOS:** Optional browser Speech Recognition phrase trigger with confirmation modal.
 - **Community Safety Reports (`/reports`):** Anonymous unsafe-location reporting with map pin & optional photo, moderated by admins before publishing.
 - **Revocable Emergency QR Card (`/qr-card`):** Printable QR card exposing only user-selected contacts/medical notes, with LAN-scannable local IP support and one-click token rotation.
 - **Emergency Evidence Locker (`/evidence`):** Authenticated file uploads with SHA-256 integrity hashing linked to SOS incidents.
@@ -229,11 +240,19 @@ npm --prefix frontend test
 
 ---
 
-## Deployment (Vercel + Render + MongoDB Atlas)
+## Deployment (Vercel / Render + MongoDB Atlas)
 
-1. **Database (MongoDB Atlas):** Create a free cluster, allow network access (`0.0.0.0/0` for Render), and create a database user.
-2. **Backend (Render):** Deploy using [render.yaml](render.yaml) with Root Directory `backend`, Build Command `npm install && npm run build`, Start Command `npm start`, Health Check `/api/health`, and configure `MONGODB_URI`, `CLIENT_URL`, `JWT_SECRET`, `JWT_RESET_SECRET`, and optional `SMTP_*` / `TWILIO_*` / `GEMINI_API_KEY`.
-3. **Frontend (Vercel):** Import the repo with Root Directory `frontend`, Build Command `npm run build`, Output Directory `dist`, and set `VITE_API_URL` and `VITE_SOCKET_URL` to your Render backend URL. [frontend/vercel.json](frontend/vercel.json) configures SPA rewrites and Service Worker headers.
+### Option A: Deploy Both Frontend & Backend on Vercel (Active Setup)
+1. **Database (MongoDB Atlas):** Create a free cluster, allow network access (`0.0.0.0/0`), and create a database user.
+2. **Backend Project on Vercel:**
+   - Import the repo with **Root Directory** = `backend` (uses [backend/vercel.json](backend/vercel.json) + [backend/api/index.ts](backend/api/index.ts)).
+   - Set env vars: `NODE_ENV=production`, `USE_MEMORY_DB=false`, `MONGODB_URI`, `JWT_SECRET`, `JWT_RESET_SECRET`, `CLIENT_URL`, and optional `SMTP_*` / `TWILIO_*` / `GEMINI_API_KEY`.
+3. **Frontend Project on Vercel:**
+   - Import the same repo with **Root Directory** = `frontend` (Framework Preset: **Vite**).
+   - Set `VITE_API_URL` and `VITE_SOCKET_URL` (as **Config**, not Sensitive) pointing to your Vercel Backend URL.
+
+### Option B: Persistent WebSockets (Socket.IO) on Render
+- If you want continuous Socket.IO live group streaming and background `setInterval` overdue checks, deploy `backend` on **Render** using [render.yaml](render.yaml) (`npm install && npm run build`, `npm start`, health check `/api/health`).
 
 ---
 
