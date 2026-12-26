@@ -57,7 +57,7 @@ export async function checkOverdueJourneys(): Promise<number> {
       });
       const coords = journey.currentLocation || journey.origin;
       const locLink = coords
-        ? `https://www.openstreetmap.org/?mlat=${coords.latitude}&mlon=${coords.longitude}#map=16/${coords.latitude}/${coords.longitude}`
+        ? `https://www.google.com/maps?q=${coords.latitude},${coords.longitude}`
         : undefined;
 
       const attempts = [];
@@ -65,9 +65,10 @@ export async function checkOverdueJourneys(): Promise<number> {
         const res = await notifyContactChannels({
           ownerName,
           contactName: c.name,
+          contactPhone: c.phone,
           contactEmail: c.email,
           subject: `[SafeHer] Overdue Journey Alert for ${ownerName}`,
-          message: reason,
+          message: `${reason} Destination: ${journey.destination.label}.`,
           locationLink: locLink,
         });
         for (const r of res) {

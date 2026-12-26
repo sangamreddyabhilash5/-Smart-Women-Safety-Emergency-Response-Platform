@@ -40,6 +40,7 @@ export function JourneyPage() {
   const [destLabel, setDestLabel] = useState('');
   const [destCoords, setDestCoords] = useState<[number, number]>([17.7231, 83.3012]);
   const [destSuggestions, setDestSuggestions] = useState<GeocodedPlace[]>([]);
+  const [destTyped, setDestTyped] = useState(false);
 
   const [travelProfile, setTravelProfile] = useState<TravelProfile>('driving');
   const [routeInfo, setRouteInfo] = useState<RoadRoute | null>(null);
@@ -153,6 +154,21 @@ export function JourneyPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeJourney?._id]);
 
+  // Automatically geocode typed destination after 700ms so distance & ETA update automatically
+  useEffect(() => {
+    if (!destTyped || activeJourney) return;
+    const q = destLabel.trim();
+    if (q.length < 4) return;
+    const timer = setTimeout(async () => {
+      const results = await searchAddress(q);
+      if (results.length > 0) {
+        setDestSuggestions(results);
+        setDestCoords([results[0].latitude, results[0].longitude]);
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [destLabel, destTyped, activeJourney]);
+
   const handleSearchStart = async () => {
     if (startLabel.trim().length < 3) return;
     const results = await searchAddress(startLabel);
@@ -177,22 +193,48 @@ export function JourneyPage() {
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const expectedArrivalAt = new Date(Date.now() + etaMinutes * 60 * 1000).toISOString();
+
+    let finalDestCoords = destCoords;
+    let finalDestLabel = destLabel;
+    let finalEta = etaMinutes;
+
+    // Ensure typed destination is geocoded before starting if user didn't pick from dropdown
+    if (destTyped && destLabel.trim().length >= 3) {
+      const matches = await searchAddress(destLabel.trim());
+      if (matches.length > 0) {
+        finalDestCoords = [matches[0].latitude, matches[0].longitude];
+        finalDestLabel = matches[0].displayName;
+        setDestCoords(finalDestCoords);
+        setDestLabel(finalDestLabel);
+        const route = await fetchRoadRoute(
+          startCoords[0],
+          startCoords[1],
+          finalDestCoords[0],
+          finalDestCoords[1],
+          travelProfile
+        );
+        finalEta = route.durationMinutes;
+        setEtaMinutes(finalEta);
+      }
+    }
+
+    const expectedArrivalAt = new Date(Date.now() + finalEta * 60 * 1000).toISOString();
 
     try {
       await api.post('/journeys', {
-        title: title.trim() || `Trip to ${destLabel}`,
+        title: title.trim() || `Trip to ${finalDestLabel}`,
         origin: { label: startLabel, latitude: startCoords[0], longitude: startCoords[1] },
-        destination: { label: destLabel, latitude: destCoords[0], longitude: destCoords[1] },
+        destination: { label: finalDestLabel, latitude: finalDestCoords[0], longitude: finalDestCoords[1] },
         expectedArrivalAt,
         checkInIntervalMinutes: checkInMinutes,
         shareWithTrustedContacts: shareContacts,
         sharedGroupIds: selectedGroups,
       });
       setTitle('');
+      setDestTyped(false);
       setDestSuggestions([]);
       setStartSuggestions([]);
-      setFeedback('Real-time journey monitoring started! Remaining distance & ETA update live as you move.');
+      setFeedback('Real-time journey monitoring started! If you do not arrive on time, your favorite contacts will be alerted.');
       await loadData();
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -441,9 +483,10 @@ export function JourneyPage() {
               <button
                 type="button"
                 onClick={handleUseMyGpsAsStart}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:underline"
+                disabled={geo.loading}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:underline disabled:opacity-60"
               >
-                <Crosshair className="h-3 w-3" /> Use My GPS
+                <Crosshair className="h-3 w-3" /> {geo.loading ? 'Detecting GPS...' : 'Use My GPS'}
               </button>
             </div>
             <div className="flex gap-2">
@@ -485,9 +528,12 @@ export function JourneyPage() {
               <input
                 required
                 className="input-field"
-                placeholder="Search destination address..."
+                placeholder="Type destination address (auto-calculates km & mins)..."
                 value={destLabel}
-                onChange={(e) => setDestLabel(e.target.value)}
+                onChange={(e) => {
+                  setDestLabel(e.target.value);
+                  setDestTyped(true);
+                }}
               />
               <button type="button" onClick={handleSearchDest} className="btn-secondary px-3" title="Search destination">
                 <Search className="h-4 w-4" />
@@ -500,6 +546,7 @@ export function JourneyPage() {
                     key={idx}
                     type="button"
                     onClick={() => {
+                      setDestTyped(false);
                       setDestLabel(s.displayName);
                       setDestCoords([s.latitude, s.longitude]);
                       setDestSuggestions([]);
