@@ -1,0 +1,499 @@
+import { useEffect, useState } from 'react';
+import {
+  Navigation,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  ShieldCheck,
+  Search,
+  MapPin,
+  Crosshair,
+  Route,
+  ExternalLink,
+} from 'lucide-react';
+import { api, getApiErrorMessage } from '../../services/api';
+import { useGeolocation } from '../../hooks/useGeolocation';
+import { InteractiveMap, MapMarker } from '../../components/map/InteractiveMap';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import {
+  fetchRoadRoute,
+  formatDistanceWithMeters,
+  reverseGeocode,
+  searchAddress,
+  type GeocodedPlace,
+  type RoadRoute,
+  type TravelProfile,
+} from '../../utils/geocoding';
+import type { Journey, SafetyGroup } from '../../types';
+
+export function JourneyPage() {
+  const geo = useGeolocation();
+  const [journeys, setJourneys] = useState<Journey[]>([]);
+  const [groups, setGroups] = useState<SafetyGroup[]>([]);
+  const [title, setTitle] = useState('');
+
+  // Start & Destination state
+  const [startLabel, setStartLabel] = useState('Current GPS Location');
+  const [startCoords, setStartCoords] = useState<[number, number]>([17.68883, 83.23686]);
+  const [startSuggestions, setStartSuggestions] = useState<GeocodedPlace[]>([]);
+
+  const [destLabel, setDestLabel] = useState('');
+  const [destCoords, setDestCoords] = useState<[number, number]>([17.7231, 83.3012]);
+  const [destSuggestions, setDestSuggestions] = useState<GeocodedPlace[]>([]);
+
+  const [travelProfile, setTravelProfile] = useState<TravelProfile>('driving');
+  const [routeInfo, setRouteInfo] = useState<RoadRoute | null>(null);
+
+  const [etaMinutes, setEtaMinutes] = useState(25);
+  const [checkInMinutes, setCheckInMinutes] = useState(15);
+  const [shareContacts, setShareContacts] = useState(true);
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadData = async () => {
+    const [jRes, gRes] = await Promise.all([api.get('/journeys'), api.get('/groups')]);
+    setJourneys(jRes.data.journeys || []);
+    setGroups(gRes.data.groups || []);
+  };
+
+  useEffect(() => {
+    loadData().catch(() => {});
+    geo.requestCurrentLocation().then(async (c) => {
+      if (c) {
+        setStartCoords([c.latitude, c.longitude]);
+        const addr = await reverseGeocode(c.latitude, c.longitude);
+        if (addr) setStartLabel(addr);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const activeJourney = journeys.find((j) => j.status === 'active' || j.status === 'overdue');
+
+  // Calculate live road route (km + mins + polyline) whenever Start, Destination, or Travel Mode changes
+  useEffect(() => {
+    const sLat = activeJourney?.currentLocation?.latitude ?? activeJourney?.origin?.latitude ?? startCoords[0];
+    const sLng = activeJourney?.currentLocation?.longitude ?? activeJourney?.origin?.longitude ?? startCoords[1];
+    const dLat = activeJourney?.destination.latitude ?? destCoords[0];
+    const dLng = activeJourney?.destination.longitude ?? destCoords[1];
+
+    fetchRoadRoute(sLat, sLng, dLat, dLng, travelProfile).then((r) => {
+      setRouteInfo(r);
+      if (!activeJourney) {
+        setEtaMinutes(r.durationMinutes);
+      }
+    });
+  }, [
+    startCoords,
+    destCoords,
+    travelProfile,
+    activeJourney?.currentLocation?.latitude,
+    activeJourney?.currentLocation?.longitude,
+    activeJourney?.destination.latitude,
+    activeJourney?.destination.longitude,
+  ]);
+
+  // Stream real-time GPS updates while a journey is active
+  useEffect(() => {
+    if (!activeJourney || !('geolocation' in navigator)) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        geo.setManualCoords(lat, lng);
+        api
+          .patch(`/journeys/${activeJourney._id}/location`, { latitude: lat, longitude: lng })
+          .catch(() => {});
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [activeJourney?._id, geo]);
+
+  const handleSearchStart = async () => {
+    if (startLabel.trim().length < 3) return;
+    const results = await searchAddress(startLabel);
+    setStartSuggestions(results);
+  };
+
+  const handleSearchDest = async () => {
+    if (destLabel.trim().length < 3) return;
+    const results = await searchAddress(destLabel);
+    setDestSuggestions(results);
+  };
+
+  const handleUseMyGpsAsStart = async () => {
+    const c = await geo.requestCurrentLocation();
+    if (c) {
+      setStartCoords([c.latitude, c.longitude]);
+      const addr = await reverseGeocode(c.latitude, c.longitude);
+      setStartLabel(addr || `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}`);
+    }
+  };
+
+  const handleStart = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const expectedArrivalAt = new Date(Date.now() + etaMinutes * 60 * 1000).toISOString();
+
+    try {
+      await api.post('/journeys', {
+        title: title.trim() || `Trip to ${destLabel}`,
+        origin: { label: startLabel, latitude: startCoords[0], longitude: startCoords[1] },
+        destination: { label: destLabel, latitude: destCoords[0], longitude: destCoords[1] },
+        expectedArrivalAt,
+        checkInIntervalMinutes: checkInMinutes,
+        shareWithTrustedContacts: shareContacts,
+        sharedGroupIds: selectedGroups,
+      });
+      setTitle('');
+      setDestSuggestions([]);
+      setStartSuggestions([]);
+      setFeedback('Real-time journey monitoring started! Remaining distance & ETA update live as you move.');
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    }
+  };
+
+  const handleAction = async (id: string, action: 'checkin' | 'complete' | 'cancel') => {
+    try {
+      const res = await api.post(`/journeys/${id}/${action}`);
+      setFeedback(res.data.message);
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    }
+  };
+
+  const activeStartLat =
+    activeJourney?.currentLocation?.latitude ?? activeJourney?.origin?.latitude ?? startCoords[0];
+  const activeStartLng =
+    activeJourney?.currentLocation?.longitude ?? activeJourney?.origin?.longitude ?? startCoords[1];
+  const activeDestLat = activeJourney?.destination.latitude ?? destCoords[0];
+  const activeDestLng = activeJourney?.destination.longitude ?? destCoords[1];
+
+  const markers: MapMarker[] = [
+    {
+      id: 'start',
+      latitude: activeStartLat,
+      longitude: activeStartLng,
+      label: activeJourney ? 'Current / Start Position' : `Start: ${startLabel}`,
+      color: 'green',
+    },
+    {
+      id: 'dest',
+      latitude: activeDestLat,
+      longitude: activeDestLng,
+      label: `Destination: ${activeJourney?.destination.label || destLabel || 'Pin on map'}`,
+      color: 'purple',
+    },
+  ];
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold">Smart Journey &amp; Real-Time Route Map</h1>
+          <p className="text-sm text-slate-500">
+            Set Start &amp; Destination to see real road distance (km), arrival time (mins), live GPS progress, and overdue safety alerts.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+          {(['driving', 'walking', 'cycling'] as TravelProfile[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setTravelProfile(mode)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                travelProfile === mode
+                  ? 'bg-brand-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Real-Time Distance & ETA Banner */}
+      {routeInfo && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="card-surface flex items-center gap-3 p-4">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-100 text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+              <Route className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500">
+                {activeJourney ? 'Remaining Distance' : 'Total Route Distance'}
+              </p>
+              <p className="text-xl font-extrabold">{formatDistanceWithMeters(routeInfo.distanceKm)}</p>
+            </div>
+          </div>
+
+          <div className="card-surface flex items-center gap-3 p-4">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-roseaccent-100 text-roseaccent-700 dark:bg-roseaccent-950/50 dark:text-roseaccent-300">
+              <Clock className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500">Estimated Time to Reach</p>
+              <p className="text-2xl font-extrabold">{routeInfo.durationMinutes} mins</p>
+            </div>
+          </div>
+
+          <div className="card-surface flex items-center justify-between gap-3 p-4">
+            <div>
+              <p className="text-xs font-semibold text-slate-500">Turn-by-Turn Navigation</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {routeInfo.isRoadRoute ? 'Live OSRM road route' : 'Direct distance estimate'}
+              </p>
+            </div>
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&origin=${activeStartLat},${activeStartLng}&destination=${activeDestLat},${activeDestLng}&travelmode=${travelProfile}`}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary px-3 py-2 text-xs"
+            >
+              Maps <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {geo.error && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {geo.error}
+        </div>
+      )}
+      {feedback && <div className="rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-700">{feedback}</div>}
+      {error && <div className="rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700">{error}</div>}
+
+      {activeJourney && (
+        <div className={`card-surface border-2 p-5 ${activeJourney.status === 'overdue' ? 'border-red-500' : 'border-brand-500'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-extrabold">{activeJourney.title}</h2>
+              <p className="text-xs text-slate-500">
+                From: {activeJourney.origin?.label || 'Start'} → To: {activeJourney.destination.label}
+              </p>
+            </div>
+            <StatusBadge status={activeJourney.status} />
+          </div>
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+            <Clock className="h-3.5 w-3.5 text-brand-600" />
+            Expected Arrival: {new Date(activeJourney.expectedArrivalAt).toLocaleTimeString()} • Next check-in due:{' '}
+            {new Date(activeJourney.nextCheckInDueAt).toLocaleTimeString()}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button onClick={() => handleAction(activeJourney._id, 'checkin')} className="btn-primary text-xs">
+              <ShieldCheck className="h-4 w-4" /> I'm Safe (Check In)
+            </button>
+            <button
+              onClick={() => handleAction(activeJourney._id, 'complete')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <CheckCircle2 className="h-4 w-4" /> Arrived Safely
+            </button>
+            <button onClick={() => handleAction(activeJourney._id, 'cancel')} className="btn-secondary text-xs">
+              <XCircle className="h-4 w-4" /> Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <form onSubmit={handleStart} className="card-surface space-y-3 p-5 lg:col-span-2">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <Navigation className="h-4 w-4 text-brand-600" /> Plan &amp; Start Journey
+          </h2>
+          <input
+            className="input-field"
+            placeholder="Trip title (optional, e.g. College to Home)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+
+          {/* Start Address */}
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs font-semibold">Start Location</label>
+              <button
+                type="button"
+                onClick={handleUseMyGpsAsStart}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:underline"
+              >
+                <Crosshair className="h-3 w-3" /> Use My GPS
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                className="input-field"
+                placeholder="Search start address..."
+                value={startLabel}
+                onChange={(e) => setStartLabel(e.target.value)}
+              />
+              <button type="button" onClick={handleSearchStart} className="btn-secondary px-3" title="Search start">
+                <Search className="h-4 w-4" />
+              </button>
+            </div>
+            {startSuggestions.length > 0 && (
+              <div className="mt-1 max-h-32 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 text-xs dark:border-slate-700 dark:bg-slate-900">
+                {startSuggestions.map((s, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setStartLabel(s.displayName);
+                      setStartCoords([s.latitude, s.longitude]);
+                      setStartSuggestions([]);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-brand-50 dark:hover:bg-slate-800"
+                  >
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span className="truncate">{s.displayName}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Destination Address */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold">Destination *</label>
+            <div className="flex gap-2">
+              <input
+                required
+                className="input-field"
+                placeholder="Search destination address..."
+                value={destLabel}
+                onChange={(e) => setDestLabel(e.target.value)}
+              />
+              <button type="button" onClick={handleSearchDest} className="btn-secondary px-3" title="Search destination">
+                <Search className="h-4 w-4" />
+              </button>
+            </div>
+            {destSuggestions.length > 0 && (
+              <div className="mt-1 max-h-32 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 text-xs dark:border-slate-700 dark:bg-slate-900">
+                {destSuggestions.map((s, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setDestLabel(s.displayName);
+                      setDestCoords([s.latitude, s.longitude]);
+                      setDestSuggestions([]);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-brand-50 dark:hover:bg-slate-800"
+                  >
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-brand-600" />
+                    <span className="truncate">{s.displayName}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold">ETA (minutes)</label>
+              <input
+                type="number"
+                min={1}
+                max={720}
+                className="input-field"
+                value={etaMinutes}
+                onChange={(e) => setEtaMinutes(Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold">Check-in every (min)</label>
+              <input
+                type="number"
+                min={5}
+                max={120}
+                className="input-field"
+                value={checkInMinutes}
+                onChange={(e) => setCheckInMinutes(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={shareContacts}
+              onChange={(e) => setShareContacts(e.target.checked)}
+            />
+            Notify trusted contacts if check-in or ETA is overdue
+          </label>
+
+          {groups.length > 0 && (
+            <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
+              <p className="mb-1.5 font-semibold">Share with Safety Groups:</p>
+              {groups.map((g) => (
+                <label key={g.id} className="flex items-center gap-2 py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={selectedGroups.includes(g.id)}
+                    onChange={(e) =>
+                      setSelectedGroups((prev) =>
+                        e.target.checked ? [...prev, g.id] : prev.filter((id) => id !== g.id)
+                      )
+                    }
+                  />
+                  {g.name}
+                </label>
+              ))}
+            </div>
+          )}
+
+          <button type="submit" className="btn-primary w-full">
+            Start Journey Monitoring
+          </button>
+        </form>
+
+        <div className="card-surface p-4 lg:col-span-3">
+          <p className="mb-2 text-xs text-slate-500">
+            🟢 Start • 🟣 Destination (click anywhere on map to move destination pin)
+          </p>
+          <InteractiveMap
+            center={[activeStartLat, activeStartLng]}
+            markers={markers}
+            polyline={routeInfo?.coordinates}
+            height="430px"
+            onMapClick={async (lat, lng) => {
+              if (activeJourney) return;
+              setDestCoords([lat, lng]);
+              const addr = await reverseGeocode(lat, lng);
+              if (addr) setDestLabel(addr);
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="card-surface p-5">
+        <h2 className="mb-3 text-base font-bold">Journey History</h2>
+        {journeys.length ? (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {journeys.map((j) => (
+              <div key={j._id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                <div>
+                  <p className="font-semibold">{j.title}</p>
+                  <p className="text-xs text-slate-500">
+                    {j.destination.label} • Started {new Date(j.startedAt).toLocaleString()}
+                  </p>
+                </div>
+                <StatusBadge status={j.status} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">No journeys logged yet.</p>
+        )}
+      </div>
+    </div>
+  );
+}

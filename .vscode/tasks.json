@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "SafeHer: Start Backend",
+      "type": "shell",
+      "command": "npm.cmd --prefix backend run dev",
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "safeher"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "SafeHer: Start Frontend",
+      "type": "shell",
+      "command": "npm.cmd --prefix frontend run dev",
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "safeher"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "SafeHer: Start Full Stack",
+      "dependsOn": ["SafeHer: Start Backend", "SafeHer: Start Frontend"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "SafeHer: Run All Tests",
+      "type": "shell",
+      "command": "npm.cmd --prefix backend test && npm.cmd --prefix frontend test",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}
