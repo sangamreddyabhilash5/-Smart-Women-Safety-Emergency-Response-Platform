@@ -28,7 +28,7 @@
 - [Environment Variables & External APIs](#environment-variables--external-apis)
 - [API Documentation](#api-documentation)
 - [Testing & Verification](#testing--verification)
-- [Deployment (Vercel + Render + MongoDB Atlas)](#deployment-vercel--render--mongodb-atlas)
+- [Deployment (Vercel / Render + MongoDB Atlas)](#deployment-vercel--render--mongodb-atlas)
 - [Honest Limitations of Browser-Based Safety Apps](#honest-limitations-of-browser-based-safety-apps)
 
 ---
