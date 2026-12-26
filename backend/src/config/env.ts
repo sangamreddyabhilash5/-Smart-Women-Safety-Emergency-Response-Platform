@@ -21,7 +21,9 @@ export const env = {
     process.env.JWT_RESET_SECRET ||
     (isProd ? '' : 'safeher-dev-only-reset-secret-change-in-production-64-chars'),
 
-  uploadDir: path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads'),
+  uploadDir: process.env.VERCEL
+    ? '/tmp/safeher-uploads'
+    : path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads'),
   maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '10', 10),
 
   smtp: {

@@ -373,10 +373,25 @@ export function SosPage() {
                       </a>
                       <a
                         href={`tel:${normalizeDialPhone(c.phone)}`}
+                        onClick={() =>
+                          setFeedback(
+                            `Opening device dialer for ${c.name} (${c.phone}). Note: On a Windows laptop without Phone Link/calling app, open http://10.120.30.201:5173/sos on your mobile phone or configure TWILIO_* for automatic server calls.`
+                          )
+                        }
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
                       >
                         <Phone className="h-3.5 w-3.5" /> Call
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(c.phone);
+                          setFeedback(`Copied ${c.name}'s number (${c.phone}).`);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        Copy
+                      </button>
                     </div>
                   </div>
                 ))}
