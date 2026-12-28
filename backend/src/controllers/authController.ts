@@ -222,8 +222,17 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response) =
 
   res.json({
     success: true,
-    message: 'If an account matches that email, a password reset OTP has been generated.',
+    message:
+      emailRes.status === 'sent'
+        ? 'If an account matches that email, a password reset OTP has been sent to your inbox.'
+        : 'If an account matches that email, a password reset OTP has been generated.',
     emailDeliveryStatus: emailRes.status,
+    emailDeliveryDetail:
+      emailRes.status === 'failed'
+        ? emailRes.detail?.includes('535')
+          ? 'Email server authentication failed (invalid Gmail App Password). Update SMTP_PASS and redeploy.'
+          : emailRes.detail
+        : undefined,
     devOtpPreview: !env.isProd && emailRes.status !== 'sent' ? otp : undefined,
   });
 });

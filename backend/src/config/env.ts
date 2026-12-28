@@ -27,12 +27,14 @@ export const env = {
   maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '10', 10),
 
   smtp: {
-    host: process.env.SMTP_HOST || '',
-    port: parseInt(process.env.SMTP_PORT || '587', 10),
-    secure: process.env.SMTP_SECURE === 'true',
-    user: process.env.SMTP_USER || '',
-    pass: process.env.SMTP_PASS || '',
-    from: process.env.SMTP_FROM || 'SafeHer Safety Alerts <alerts@safeher.local>',
+    host: (process.env.SMTP_HOST || '').trim(),
+    port: parseInt((process.env.SMTP_PORT || '587').trim(), 10),
+    secure: (process.env.SMTP_SECURE || '').trim() === 'true',
+    user: (process.env.SMTP_USER || '').trim(),
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+    from: (process.env.SMTP_FROM || 'SafeHer Safety Alerts <alerts@safeher.local>')
+      .trim()
+      .replace(/^["']|["']$/g, ''),
   },
 
   fcm: {

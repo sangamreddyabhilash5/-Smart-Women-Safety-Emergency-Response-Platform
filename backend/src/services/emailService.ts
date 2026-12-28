@@ -53,9 +53,13 @@ export async function sendEmail(params: {
       detail: `Accepted by SMTP server (messageId: ${info.messageId})`,
     };
   } catch (err) {
+    // Reset cached transporter so credential or connection issues don't stick across warm serverless invocations
+    cachedTransporter = null;
+    const detail = err instanceof Error ? err.message : 'Unknown email transport error';
+    console.error('[EMAIL] Failed to send email:', detail);
     return {
       status: 'failed',
-      detail: err instanceof Error ? err.message : 'Unknown email transport error',
+      detail,
     };
   }
 }

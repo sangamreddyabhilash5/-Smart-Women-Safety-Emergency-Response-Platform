@@ -18,7 +18,15 @@ export function ForgotPasswordPage() {
     setError(null);
     try {
       const res = await api.post('/auth/forgot-password', { email });
-      setMessage(res.data.message);
+      if (res.data.emailDeliveryStatus === 'failed') {
+        setError(
+          res.data.emailDeliveryDetail ||
+            'Could not send OTP email. Check SMTP_USER / SMTP_PASS (Gmail App Password) on the backend server.'
+        );
+        setMessage(null);
+      } else {
+        setMessage(res.data.message);
+      }
       setDevOtp(res.data.devOtpPreview);
       setStep('reset');
     } catch (err) {

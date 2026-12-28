@@ -77,7 +77,7 @@ export function RegisterPage() {
         email: values.email,
         emailDeliveryStatus: res.data.verification?.emailDeliveryStatus,
         devOtp: res.data.verification?.devOtpPreview,
-        note: res.data.verification?.note,
+        note: res.data.verification?.note || res.data.verification?.emailDeliveryDetail,
       });
       setResendCooldown(30);
     } catch (err) {
@@ -114,15 +114,20 @@ export function RegisterPage() {
               ...prev,
               emailDeliveryStatus: res.data.emailDeliveryStatus,
               devOtp: res.data.devOtpPreview,
+              note: res.data.emailDeliveryDetail || prev.note,
             }
           : prev
       );
       setResendCooldown(30);
-      setResendInfo(
-        res.data.emailDeliveryStatus === 'sent'
-          ? `A fresh 6-digit OTP was sent to ${otpStep.email}.`
-          : 'New OTP generated (configure SMTP in backend/.env for real email delivery).'
-      );
+      if (res.data.emailDeliveryStatus === 'sent') {
+        setResendInfo(`A fresh 6-digit OTP was sent to ${otpStep.email}.`);
+      } else {
+        setServerError(
+          res.data.emailDeliveryStatus === 'failed'
+            ? `Failed to send OTP email: ${res.data.emailDeliveryDetail || 'Check SMTP_USER and SMTP_PASS on the server.'}`
+            : 'SMTP is not configured on the server; configure SMTP credentials for real email delivery.'
+        );
+      }
     } catch (err) {
       setServerError(getApiErrorMessage(err, 'Could not resend OTP.'));
     } finally {
@@ -154,18 +159,24 @@ export function RegisterPage() {
             </p>
           </div>
 
-          {!emailSent && otpStep.devOtp && (
+          {!emailSent && (
             <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-left text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
               <p className="font-bold">
                 {otpStep.emailDeliveryStatus === 'failed'
-                  ? 'SMTP Email Delivery Failed — Local Dev OTP:'
-                  : 'SMTP Not Configured Yet — Local Dev OTP:'}
+                  ? otpStep.devOtp
+                    ? 'SMTP Email Delivery Failed — Local Dev OTP:'
+                    : 'Could Not Send OTP Email'
+                  : otpStep.devOtp
+                  ? 'SMTP Not Configured Yet — Local Dev OTP:'
+                  : 'Email Service Not Configured'}
               </p>
-              <p className="mt-1 font-mono text-lg font-extrabold tracking-widest">{otpStep.devOtp}</p>
-              <p className="mt-1 opacity-80">
+              {otpStep.devOtp && (
+                <p className="mt-1 font-mono text-lg font-extrabold tracking-widest">{otpStep.devOtp}</p>
+              )}
+              <p className="mt-1 opacity-85">
                 {otpStep.emailDeliveryStatus === 'failed'
-                  ? otpStep.note || 'Check SMTP_USER and SMTP_PASS in backend/.env.'
-                  : 'To send real-time OTPs to Gmail/email, add SMTP_HOST, SMTP_USER, and SMTP_PASS in backend/.env.'}
+                  ? otpStep.note || 'Check SMTP_USER and SMTP_PASS (Gmail App Password) on the backend server.'
+                  : 'To send real-time OTPs to Gmail/email, add SMTP_HOST, SMTP_USER, and SMTP_PASS in backend environment variables.'}
               </p>
             </div>
           )}

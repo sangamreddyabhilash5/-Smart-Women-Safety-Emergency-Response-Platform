@@ -27,10 +27,22 @@ export function ProfilePage() {
   };
 
   const requestVerification = async () => {
-    const res = await api.post('/auth/send-verification-otp');
-    setShowOtpBox(true);
-    setDevOtp(res.data.devOtpPreview);
-    setMessage(res.data.message);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.post('/auth/send-verification-otp');
+      setShowOtpBox(true);
+      setDevOtp(res.data.devOtpPreview);
+      if (res.data.emailDeliveryStatus === 'failed') {
+        setError(
+          `Failed to send OTP email: ${res.data.emailDeliveryDetail || 'Check SMTP_USER / SMTP_PASS on the backend server.'}`
+        );
+      } else {
+        setMessage(res.data.message);
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to send verification OTP.'));
+    }
   };
 
   const confirmVerification = async () => {
